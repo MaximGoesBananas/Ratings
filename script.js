@@ -557,6 +557,7 @@ function loadCategory(key) {
   const cfg = CATEGORY[key];
   const st = state[key];
   if (st.request) return st.request;
+  if (cfg.hasSeasons) loadShowSeasons().catch(() => {});
 
   const fresh = Promise.all(cfg.gids.map(fetchCsv));
   const cached = cfg.gids.map(readCachedCsv);
@@ -744,24 +745,32 @@ function renderCategory(key) {
 ---------------------------- */
 let seasonsRequest = null;
 
+function parseSeasons(text) {
+  return Papa.parse(text.trim(), { header: true, skipEmptyLines: true }).data
+    .map(row => ({
+      title: row['Title']?.trim() || '',
+      season: Number.parseInt(row['Season'], 10),
+      score: Number.parseFloat(row['Score']),
+    }))
+    .filter(row => row.title && Number.isFinite(row.season) && Number.isFinite(row.score));
+}
+
+// Season scores use the same stored copy as the other tabs, so a show opens with its
+// seasons at once. The shows list starts this load, and a fresh copy replaces the stored one.
 function loadShowSeasons() {
   if (!seasonsRequest) {
-    seasonsRequest = fetch(buildPublishedCsvUrl(SHOW_SEASONS_GID))
-      .then(r => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.text();
-      })
-      .then(text => Papa.parse(text.trim(), { header: true, skipEmptyLines: true }).data
-        .map(row => ({
-          title: row['Title']?.trim() || '',
-          season: Number.parseInt(row['Season'], 10),
-          score: Number.parseFloat(row['Score']),
-        }))
-        .filter(row => row.title && Number.isFinite(row.season) && Number.isFinite(row.score)))
-      .catch(err => {
+    const cached = readCachedCsv(SHOW_SEASONS_GID);
+    const fresh = fetchCsv(SHOW_SEASONS_GID).then(parseSeasons);
+    if (cached !== null) {
+      seasonsRequest = Promise.resolve(parseSeasons(cached));
+      fresh.then(rows => { seasonsRequest = Promise.resolve(rows); })
+        .catch(err => console.error('Seasons refresh failed:', err));
+    } else {
+      seasonsRequest = fresh.catch(err => {
         seasonsRequest = null;
         throw err;
       });
+    }
   }
   return seasonsRequest;
 }
