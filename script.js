@@ -115,6 +115,7 @@ const CATEGORY = {
         posterUrl: row['PosterURL']?.trim() || '',
         minutes: Number.parseInt(row['Minutes'], 10) || 0,
         recommendationLevel: getShowRecommendationLevel(score),
+        note: row['Personal notes']?.trim() || '',
       };
     },
   },
