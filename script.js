@@ -66,13 +66,13 @@ const CATEGORY = {
     noun: ['movie', 'movies'],
     gids: [MOVIES_GID],
     sortDefault: 'date',
-    searchKeys: ['title', 'person'],
+    searchKeys: ['title', 'person', 'directorNames'],
     searchPlaceholder: 'Search movies',
     yearLabel: 'All years',
     makeMeta: item => [item.year, item.person].filter(Boolean).join(' · '),
     makeFacts: item => [
       ['Year', item.year],
-      ['Director', item.person],
+      ['Director', item.person && buildDirectorLinks(item.person, 'button')],
       ['Runtime', formatMinutes(item.runtime)],
     ],
     mapRow: row => ({
@@ -80,6 +80,7 @@ const CATEGORY = {
       score: row['Score']?.trim() ? parseFloat(row['Score']) : null,
       year: (row['Year'] || '').toString().trim(),
       person: row['Director']?.trim() || '',
+      directorNames: splitDirectors(row['Director']?.trim() || '').map(d => d.name).filter(Boolean).join(', '),
       scoreDate: row['Score Date']?.trim() || '',
       posterUrl: row['PosterURL']?.trim() || '',
       recommendationLevel: getMovieRecommendationLevel(row),
@@ -363,6 +364,82 @@ function wireClearButton(input) {
 function matchesSearch(item, term, keys) {
   if (!term) return true;
   return (keys || []).some(k => normalize(item[k]).includes(term));
+}
+
+/* ---------------------------
+   Directors
+---------------------------- */
+// Cuts "Joel and Ethan Coen" or "A, B & C" into names and the text between them. A first name
+// on its own shares the last name in the list, so "Joel" stands for Joel Coen.
+function splitDirectors(text) {
+  const parts = text.split(/(\s*,\s*|\s+&\s+|\s+and\s+)/);
+  const surname = parts[parts.length - 1].split(' ').slice(1).join(' ');
+  return parts.map((part, index) => {
+    if (index % 2) return { text: part };
+    const shared = parts.length > 1 && surname && !part.includes(' ');
+    return { text: part, name: shared ? `${part} ${surname}` : part };
+  });
+}
+
+// Real buttons in the details panel; plain text that takes a click on a card, because the
+// card itself is already a button.
+function buildDirectorLinks(text, tag) {
+  const links = document.createDocumentFragment();
+  splitDirectors(text).forEach(part => {
+    if (!part.name) {
+      links.append(part.text);
+      return;
+    }
+    const link = el(tag, 'director-link', part.text);
+    if (tag === 'button') link.type = 'button';
+    link.title = `Movies by ${part.name}`;
+    link.addEventListener('click', event => {
+      event.stopPropagation();
+      showDirector(part.name);
+    });
+    links.appendChild(link);
+  });
+  return links;
+}
+
+// The director is kept in the history entry, so the back button returns to the view before it.
+let activeDirector = '';
+
+function showDirector(name) {
+  const open = () => {
+    if (window.location.hash === '#movies') {
+      history.pushState({ director: name }, '');
+    } else {
+      history.pushState({ director: name }, '', '#movies');
+      showSection('movies');
+    }
+    state.movies.minScore = null;
+    getEl('moviesYear').value = '';
+    markActiveControls('movies');
+    applyDirector();
+    window.scrollTo(0, 0);
+  };
+
+  // Closing the panel steps back over its own history entry first.
+  if (getEl('details').open) {
+    window.addEventListener('popstate', open, { once: true });
+    closeDetails();
+  } else {
+    open();
+  }
+}
+
+function applyDirector() {
+  if (history.state?.details) return;
+  const name = history.state?.director || '';
+  const input = getEl('moviesSearch');
+  if (name) {
+    setSearchValue(input, name);
+  } else if (activeDirector && input.value === activeDirector) {
+    // Leaves the field alone when someone has typed another search since.
+    setSearchValue(input, '');
+  }
+  activeDirector = name;
 }
 
 /* ---------------------------
@@ -687,6 +764,9 @@ function buildCard(cfg, item) {
 
   const meta = el('p', 'card-meta', (cfg.makeMeta && cfg.makeMeta(item)) || ' ');
   meta.title = meta.textContent.trim();
+  if (item.directorNames) {
+    meta.replaceChildren(item.year ? `${item.year} · ` : '', buildDirectorLinks(item.person, 'span'));
+  }
   body.appendChild(meta);
 
   body.appendChild(el('p', 'card-date', item.scoreDate ? `Rated ${formatRatedDate(item.scoreDate)}` : 'Rated —'));
@@ -837,7 +917,9 @@ function openDetails(cfg, item) {
     const dl = el('dl', 'details-facts');
     facts.forEach(([label, value]) => {
       const row = el('div');
-      row.append(el('dt', '', label), el('dd', '', value));
+      const dd = el('dd');
+      dd.append(value);
+      row.append(el('dt', '', label), dd);
       dl.appendChild(row);
     });
     info.appendChild(dl);
@@ -1190,6 +1272,8 @@ function init() {
 
   handleHashChange();
   window.addEventListener('hashchange', handleHashChange);
+  applyDirector();
+  window.addEventListener('popstate', applyDirector);
 }
 
 document.addEventListener('DOMContentLoaded', init);
