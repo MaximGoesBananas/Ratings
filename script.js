@@ -890,33 +890,28 @@ function buildPickBadge(level) {
   return pick;
 }
 
-// The rated movies of the same series, oldest first, with the open one marked. A click
-// switches the panel to that movie.
-function buildSeries(item) {
-  const movies = scoredItems('movies')
+// The rated movies of the same series, oldest first.
+function seriesMovies(item) {
+  if (!item.series) return [];
+  return scoredItems('movies')
     .filter(movie => movie.series === item.series)
     .sort((a, b) => (Number(a.year) - Number(b.year)) || byTitle(a, b));
-  if (movies.length < 2) return null;
+}
 
+function buildSeries(movies, onPick) {
   const section = el('section', 'details-series');
   section.appendChild(el('h3', '', 'In this series'));
   const list = el('div', 'series-list');
-  movies.forEach(movie => {
-    const current = movie === item || (movie.title === item.title && movie.year === item.year);
+  movies.forEach((movie, index) => {
     const button = el('button', 'series-item');
     button.type = 'button';
     button.title = movie.title;
     button.setAttribute('aria-label', `${movie.title}, ${movie.year}, score ${formatScore(movie.score)}`);
-    if (current) button.setAttribute('aria-current', 'true');
 
     const poster = buildPoster(movie);
     poster.querySelector('.pick-badge')?.remove();
     button.append(poster, el('span', 'series-title', shortSeriesTitle(movie)), el('span', 'series-year', movie.year));
-    button.addEventListener('click', () => {
-      if (current) return;
-      openDetails(CATEGORY.movies, movie);
-      getEl('detailsBody').querySelector('.series-item[aria-current]')?.focus({ preventScroll: true });
-    });
+    button.addEventListener('click', () => onPick(index));
     list.appendChild(button);
   });
   section.appendChild(list);
@@ -931,28 +926,24 @@ function shortSeriesTitle(movie) {
     : movie.title;
 }
 
-function openDetails(cfg, item) {
-  const dialog = getEl('details');
-  const body = getEl('detailsBody');
-  body.innerHTML = '';
-  dialog.classList.toggle('is-product', Boolean(cfg.product));
+function buildDetailsPoster(item) {
+  const poster = buildPoster(item, 'large');
+  poster.classList.add('details-poster');
+  poster.querySelector('.poster-badges')?.remove();
+  return poster;
+}
 
-  const media = buildPoster(item, 'large');
-  media.classList.add('details-poster');
-  media.querySelector('.poster-badges')?.remove();
-  body.appendChild(media);
-
-  const info = el('div', 'details-info');
-  info.appendChild(el('p', 'details-kind', cfg.noun[0]));
-  const title = el('h2', 'details-title', item.title);
-  title.id = 'detailsTitle';
-  info.appendChild(title);
+// Title, score, facts and note.
+function buildDetailsHead(cfg, item) {
+  const head = el('div', 'details-head');
+  head.appendChild(el('p', 'details-kind', cfg.noun[0]));
+  head.appendChild(el('h2', 'details-title', item.title));
 
   const scoreRow = el('div', 'details-score');
   scoreRow.appendChild(buildScoreBadge(item.score, item.recommendationLevel));
   if (isPick(item.recommendationLevel)) scoreRow.appendChild(buildPickBadge(item.recommendationLevel));
   if (item.scoreDate) scoreRow.appendChild(el('span', 'details-date', `Rated ${formatRatedDate(item.scoreDate)}`));
-  info.appendChild(scoreRow);
+  head.appendChild(scoreRow);
 
   const facts = (cfg.makeFacts ? cfg.makeFacts(item) : []).filter(([, value]) => value);
   if (facts.length) {
@@ -964,14 +955,36 @@ function openDetails(cfg, item) {
       row.append(el('dt', '', label), dd);
       dl.appendChild(row);
     });
-    info.appendChild(dl);
+    head.appendChild(dl);
   }
 
   if (item.note) {
     const note = el('blockquote', 'details-note');
     note.appendChild(el('p', '', item.note));
-    info.appendChild(note);
+    head.appendChild(note);
   }
+  return head;
+}
+
+function openDetails(cfg, item) {
+  const dialog = getEl('details');
+  const body = getEl('detailsBody');
+  body.innerHTML = '';
+  dialog.classList.toggle('is-product', Boolean(cfg.product));
+
+  const series = cfg === CATEGORY.movies ? seriesMovies(item) : [];
+  const hasSeries = series.length > 1;
+  const items = hasSeries ? series : [item];
+
+  let poster = buildDetailsPoster(item);
+  body.appendChild(poster);
+
+  const info = el('div', 'details-info');
+  // Every movie of a series lies in the same grid cell with only one visible, so the panel
+  // always has room for the longest note and keeps its size when someone switches.
+  const stack = el('div', 'details-stack');
+  const heads = items.map(entry => stack.appendChild(buildDetailsHead(cfg, entry)));
+  info.appendChild(stack);
 
   if (cfg.hasSeasons) {
     const seasons = el('section', 'details-seasons');
@@ -983,15 +996,51 @@ function openDetails(cfg, item) {
     fillSeasons(list, item.title);
   }
 
-  const series = item.series ? buildSeries(item) : null;
-  if (series) info.appendChild(series);
+  const seriesRow = hasSeries ? buildSeries(series, pick) : null;
+  if (seriesRow) info.appendChild(seriesRow);
 
   const sheet = el('a', 'details-sheet', 'See it in my sheet');
-  sheet.href = buildRowLink(item._gid, item._row);
   sheet.target = '_blank';
   sheet.rel = 'noopener noreferrer';
   info.appendChild(sheet);
 
+  let shown = -1;
+  function show(index) {
+    shown = index;
+    heads.forEach((head, i) => {
+      head.classList.toggle('is-hidden', i !== index);
+      head.querySelector('.details-title').id = i === index ? 'detailsTitle' : '';
+    });
+    seriesRow?.querySelectorAll('.series-item').forEach((button, i) => {
+      if (i === index) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    });
+    sheet.href = buildRowLink(items[index]._gid, items[index]._row);
+  }
+
+  function pick(index) {
+    if (index === shown) return;
+    show(index);
+    body.scrollTo({ top: 0, behavior: 'smooth' });
+
+    // The old poster stays until the new one is ready, so the panel never blinks.
+    const next = buildDetailsPoster(items[index]);
+    const swap = () => {
+      if (shown !== index || !poster.isConnected) return;
+      poster.replaceWith(next);
+      poster = next;
+    };
+    const img = next.querySelector('img');
+    if (!img) {
+      swap();
+      return;
+    }
+    img.loading = 'eager';
+    img.addEventListener('load', swap);
+    img.addEventListener('error', swap);
+  }
+
+  show(Math.max(0, items.findIndex(entry => entry.title === item.title && entry.year === item.year)));
   body.appendChild(info);
 
   if (!dialog.open) {

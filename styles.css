@@ -1135,6 +1135,22 @@ body:has(.details[open]) {
   padding-right: 34px;
 }
 
+.details-stack {
+  display: grid;
+}
+
+.details-head {
+  grid-area: 1 / 1;
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  min-width: 0;
+}
+
+.details-head.is-hidden {
+  visibility: hidden;
+}
+
 .details-kind {
   margin: 0 0 -10px;
   font-size: 0.75rem;
