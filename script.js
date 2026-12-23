@@ -86,6 +86,7 @@ const CATEGORY = {
       recommendationLevel: getMovieRecommendationLevel(row),
       runtime: Number.parseInt(row['Runtime'], 10) || 0,
       note: row['Personal notes']?.trim() || '',
+      series: row['Series']?.trim() || '',
     }),
   },
 
@@ -889,6 +890,47 @@ function buildPickBadge(level) {
   return pick;
 }
 
+// The rated movies of the same series, oldest first, with the open one marked. A click
+// switches the panel to that movie.
+function buildSeries(item) {
+  const movies = scoredItems('movies')
+    .filter(movie => movie.series === item.series)
+    .sort((a, b) => (Number(a.year) - Number(b.year)) || byTitle(a, b));
+  if (movies.length < 2) return null;
+
+  const section = el('section', 'details-series');
+  section.appendChild(el('h3', '', 'In this series'));
+  const list = el('div', 'series-list');
+  movies.forEach(movie => {
+    const current = movie === item || (movie.title === item.title && movie.year === item.year);
+    const button = el('button', 'series-item');
+    button.type = 'button';
+    button.title = movie.title;
+    button.setAttribute('aria-label', `${movie.title}, ${movie.year}, score ${formatScore(movie.score)}`);
+    if (current) button.setAttribute('aria-current', 'true');
+
+    const poster = buildPoster(movie);
+    poster.querySelector('.pick-badge')?.remove();
+    button.append(poster, el('span', 'series-title', shortSeriesTitle(movie)), el('span', 'series-year', movie.year));
+    button.addEventListener('click', () => {
+      if (current) return;
+      openDetails(CATEGORY.movies, movie);
+      getEl('detailsBody').querySelector('.series-item[aria-current]')?.focus({ preventScroll: true });
+    });
+    list.appendChild(button);
+  });
+  section.appendChild(list);
+  return section;
+}
+
+// "John Wick: Chapter 2" is only "Chapter 2" next to the other John Wick movies.
+function shortSeriesTitle(movie) {
+  const rest = movie.title.slice(movie.series.length);
+  return movie.title.startsWith(movie.series) && /^\s*[:\-–]/.test(rest)
+    ? rest.replace(/^[\s:\-–]+/, '')
+    : movie.title;
+}
+
 function openDetails(cfg, item) {
   const dialog = getEl('details');
   const body = getEl('detailsBody');
@@ -940,6 +982,9 @@ function openDetails(cfg, item) {
     info.appendChild(seasons);
     fillSeasons(list, item.title);
   }
+
+  const series = item.series ? buildSeries(item) : null;
+  if (series) info.appendChild(series);
 
   const sheet = el('a', 'details-sheet', 'See it in my sheet');
   sheet.href = buildRowLink(item._gid, item._row);

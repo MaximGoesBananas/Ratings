@@ -1209,6 +1209,7 @@ body:has(.details[open]) {
   color: #d8dce6;
 }
 
+.details-series h3,
 .details-seasons h3 {
   margin: 0 0 10px;
   font-size: 0.72rem;
@@ -1276,6 +1277,71 @@ body:has(.details[open]) {
 .season-loading {
   color: var(--faint);
   font-size: 0.88rem;
+}
+
+.series-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 14px 12px;
+}
+
+.series-item {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.series-item .poster {
+  margin-bottom: 5px;
+  border-radius: 8px;
+}
+
+.series-item .poster-badges {
+  top: 5px;
+  left: 5px;
+}
+
+.series-item .score-badge {
+  min-width: 32px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+}
+
+.series-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-weight: 600;
+}
+
+.series-year {
+  color: var(--faint);
+}
+
+.series-item:hover,
+.series-item[aria-current] {
+  color: var(--text);
+}
+
+.series-item[aria-current] {
+  cursor: default;
+}
+
+.series-item[aria-current] .poster {
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .details-sheet {
